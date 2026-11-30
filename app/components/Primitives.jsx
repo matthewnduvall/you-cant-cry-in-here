@@ -723,7 +723,7 @@ export const SessionRestTimerBar = React.memo(function SessionRestTimerBar({
             overflow: 'hidden'
           }}
         >
-          <SFSymbol name="clock" size={14} color="#FFFFFF" />
+          <SFSymbol name="clock" size={14} color="currentColor" />
           <span style={{ fontSize: '17px', fontWeight: 400 }}>{formatTimerSeconds(remaining)}</span>
         </button>
       ) : (
