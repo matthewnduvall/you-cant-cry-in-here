@@ -117,8 +117,17 @@ export const KINETIC_CSS = `
     outline: 2px solid #ffffff;
     outline-offset: 2px;
   }
+  /* The rest timer at 0:00: flashes between red and graphite until it is stopped (steady red with reduced motion) */
+  @keyframes cr-timer-flash {
+    0%, 49% { background-color: var(--cr-red); }
+    50%, 100% { background-color: #1C1C1C; }
+  }
+  .kinetic-app .cr-timer-done {
+    animation: cr-timer-flash 1s steps(1, end) infinite;
+  }
   @media (prefers-reduced-motion: reduce) {
     .kinetic-app * { transition: none !important; }
+    .kinetic-app .cr-timer-done { animation: none; }
   }
 
   /* No text selection or iOS long-press callout (the "highlighter") in the app UI: holding a drag handle or a

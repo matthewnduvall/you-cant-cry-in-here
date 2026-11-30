@@ -324,7 +324,8 @@ export function AppHeaderAndDrawer({
             sync={currentView === 'session' ? sessionSync : null}
             saveLabel={currentView === 'session' ? 'FINISH' : currentView === 'routine_preview' ? 'START' : 'SAVE'}
             resetLabel={resetLabel}
-            saveQuiet={backIsNext}
+            // FINISH goes grey while the rest timer runs: the timer is the bar's red then
+            saveQuiet={backIsNext || (currentView === 'session' && Boolean(timerTrigger?.isRunning))}
             dateValue={
               currentView === 'session' && currentEditorWorkout.startedAt
                 ? formatDateYMD(currentEditorWorkout.startedAt)
