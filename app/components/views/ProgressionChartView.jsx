@@ -10,6 +10,7 @@ import { PredictionAccuracy } from '../PredictionAccuracy';
 import {
   CORE_LIFT_IDS,
   CalculatedOneRepMaxKey,
+  EstimatedOneRepMaxKey,
   CORE_LIFT_META,
   CUSTOM_LIFT_COLOR as CUSTOM_COLOR,
   LiftGoalRow,
@@ -393,7 +394,8 @@ export function ProgressionChartView({
       y: getY(pt.weight),
       timestampMs: pt.timestampMs,
       // * = calculated from reps (not lifted for 1 rep)
-      label: oneRepMaxLabel(pt.weight, pt.calculated),
+      label: oneRepMaxLabel(pt.weight, pt.calculated, pt.estimated),
+      estimated: Boolean(pt.estimated),
       dateLabel: pt.dateLabel,
       workoutId: pt.workoutId,
       inWindow: pt.timestampMs >= domainMinMs && pt.timestampMs <= domainMaxMs
@@ -727,6 +729,8 @@ export function ProgressionChartView({
                               fill="#000000"
                               stroke={color}
                               strokeWidth={isHighlighted ? 2.2 : 1.5}
+                              // An estimate from a related lift (~): a broken outline
+                              strokeDasharray={c.estimated ? '2 2' : undefined}
                             />
                             {/* Value label, unless it would overlap a later point's label */}
                             {lbl && (
@@ -832,12 +836,12 @@ export function ProgressionChartView({
               cells={[
                 {
                   label: 'PR',
-                  value: classGoal.pr === null ? null : oneRepMaxLabel(classGoal.pr, classGoal.prCalculated),
+                  value: classGoal.pr === null ? null : oneRepMaxLabel(classGoal.pr, classGoal.prCalculated, classGoal.prEstimated),
                   workoutId: classGoal.prWorkoutId
                 },
                 {
                   label: 'LATEST',
-                  value: classGoal.latest === null ? null : oneRepMaxLabel(classGoal.latest, classGoal.latestCalculated),
+                  value: classGoal.latest === null ? null : oneRepMaxLabel(classGoal.latest, classGoal.latestCalculated, classGoal.latestEstimated),
                   workoutId: classGoal.latestWorkoutId
                 },
                 { label: 'TO GO', value: classGoal.toGo },
@@ -904,8 +908,11 @@ export function ProgressionChartView({
         </div>
 
         {/* The asterisk's key, only when a number above has one */}
-        {legendLiftIds.some(id => (seriesByLift[id] || []).some(pt => pt?.calculated)) && (
+        {legendLiftIds.some(id => (seriesByLift[id] || []).some(pt => pt?.calculated && !pt?.estimated)) && (
           <CalculatedOneRepMaxKey style={{ marginTop: '8px' }} />
+        )}
+        {legendLiftIds.some(id => (seriesByLift[id] || []).some(pt => pt?.estimated)) && (
+          <EstimatedOneRepMaxKey style={{ marginTop: '4px' }} />
         )}
 
         {/* How well the engine predicts you, and your rep curves (the selected lift's when it has one) */}

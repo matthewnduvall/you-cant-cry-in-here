@@ -28,6 +28,15 @@ export const CORE_LIFT_META = {
 export const CUSTOM_LIFT_COLOR = LIFT_LINE_GREY;
 
 /** The key for the asterisk on calculated 1RMs, shown under lists of 1RMs. */
+/** The tilde's key: shown under lift rows / boards whenever a value there is estimated from a related lift. */
+export function EstimatedOneRepMaxKey({ style }) {
+  return (
+    <div style={{ fontSize: '11px', fontWeight: 500, color: '#9A9A9A', lineHeight: 1.4, ...style }}>
+      ~ Estimated from a related lift you logged more recently (front squat for squat, RDL for deadlift…).
+    </div>
+  );
+}
+
 export function CalculatedOneRepMaxKey({ style }) {
   return (
     <div style={{ fontSize: '11px', fontWeight: 500, color: '#9A9A9A', lineHeight: 1.4, ...style }}>
@@ -69,14 +78,16 @@ export const getLiftGoalStats = ({
   customGoalWeights,
   goalBase1RMs = {}
 }) => {
-  const points = (Array.isArray(series) ? series : []).filter(pt => Number(pt?.weight) > 0);
+  const allPoints = (Array.isArray(series) ? series : []).filter(pt => Number(pt?.weight) > 0);
+  // PR comes only from sessions of the lift itself; START / LATEST can be estimates from related lifts (~)
+  const points = allPoints.filter(pt => !pt.estimated);
   const best = Math.max(0, ...points.map(pt => Number(pt.weight)));
   const pr = Math.max(Number(oneRepMaxes?.[liftId]) || 0, best);
   // * = calculated from reps: the best logged point is calculated unless some point with that value was a real
   // single; a higher saved 1RM (typed in as a PR) counts as lifted
   const bestCalculated = best > 0 && !points.some(pt => Number(pt.weight) === best && !pt.calculated);
-  const first = points[0];
-  const last = points[points.length - 1];
+  const first = allPoints[0];
+  const last = allPoints[allPoints.length - 1];
   const goal = getExRxTargetForLift(
     liftId,
     targetStandardClass,
@@ -91,16 +102,20 @@ export const getLiftGoalStats = ({
     startWorkoutId: first?.workoutId || null,
     latestWorkoutId: last?.workoutId || null,
     prWorkoutId: pr > 0 && pr === best ? bestPoint?.workoutId || null : null,
-    start: points.length ? Number(first.weight) : 0,
+    start: allPoints.length ? Number(first.weight) : 0,
     startCalculated: Boolean(first?.calculated),
-    latest: points.length ? Number(last.weight) : 0,
+    startEstimated: Boolean(first?.estimated),
+    latest: allPoints.length ? Number(last.weight) : 0,
     latestCalculated: Boolean(last?.calculated),
+    // LATEST is an estimate from a related lift (its name in latestFromName)
+    latestEstimated: Boolean(last?.estimated),
+    latestFromName: last?.estimated ? last.fromName : null,
     pr,
     prCalculated: pr > 0 && pr === best && bestCalculated,
     goal,
     // TO GO: from where you are now (LATEST) to the goal
-    toGo: Math.max(0, goal - (points.length ? Number(last.weight) : 0)),
-    logged: pr > 0
+    toGo: Math.max(0, goal - (allPoints.length ? Number(last.weight) : 0)),
+    logged: pr > 0 || allPoints.length > 0
   };
 };
 
@@ -140,8 +155,9 @@ export const buildClassGoalTotalSeries = (seriesByLift, liftIds) => {
       timestampMs: t,
       dateLabel: loggedToday?.dateLabel || (latest.find(Boolean) || {}).dateLabel || '',
       weight: Math.round(latest.reduce((sum, pt) => sum + (pt ? Number(pt.weight) : 0), 0)),
-      // * when any lift in the total is a calculated 1RM
+      // * when any lift in the total is a calculated 1RM; ~ when any is an estimate from a related lift
       calculated: latest.some(pt => pt?.calculated),
+      estimated: latest.some(pt => pt?.estimated),
       workoutId: loggedToday?.workoutId
     };
   });
@@ -174,9 +190,11 @@ export const getClassGoalSummary = ({ seriesByLift, oneRepMaxes, targetStandardC
     goal,
     pr: best ? best.weight : null,
     prCalculated: Boolean(best?.calculated),
+    prEstimated: Boolean(best?.estimated),
     prWorkoutId: best?.workoutId || null,
     latest: last ? last.weight : null,
     latestCalculated: Boolean(last?.calculated),
+    latestEstimated: Boolean(last?.estimated),
     latestWorkoutId: last?.workoutId || null,
     toGo: last ? Math.max(0, goal - last.weight) : null
   };
@@ -266,7 +284,7 @@ export function LiftGoalRow({
         </span>
       </span>
       <span style={{ fontSize: '11px', fontWeight: 500, color: selected ? '#FFFFFF' : '#9A9A9A', whiteSpace: 'nowrap', flexShrink: 0 }}>
-        {stats.logged ? '1RM · LB' : 'NOT LOGGED YET'}
+        {!stats.logged ? 'NOT LOGGED YET' : stats.latestEstimated && stats.latestFromName ? `~ FROM ${String(stats.latestFromName).replace(/^(Barbell|Dumbbell|Kettlebell|Landmine|Smith Machine|Cable|Lever)\s+/i, '').toUpperCase()}` : '1RM · LB'}
       </span>
     </>
   );
@@ -318,9 +336,9 @@ export function LiftGoalRow({
         )}
         {statCellOf(
           'LATEST',
-          stats.latest > 0 ? oneRepMaxLabel(stats.latest, stats.latestCalculated) : dash,
+          stats.latest > 0 ? oneRepMaxLabel(stats.latest, stats.latestCalculated, stats.latestEstimated) : dash,
           stats.latest > 0 ? stats.latestWorkoutId : null,
-          `${stats.latest} lb`
+          stats.latestEstimated ? `about ${stats.latest} lb, estimated from ${stats.latestFromName || 'a related lift'}` : `${stats.latest} lb`
         )}
         {showGoal && (
           <div style={cellStyle}>

@@ -30,8 +30,11 @@ import {
   updateChallengeProgress
 } from '../utils/supabaseAuth';
 import { challengeGoal, challengeProgressFromHistory } from '../utils/challenges';
-import { EXERCISE_MAP, isSupersetCategory, getSlotEquipmentChoice } from '../data/exerciseLibrary';
-import { loggedExercise1RMInfo, workoutTimeMs } from '../utils/workoutEngine';
+import { EXERCISE_MAP, isSupersetCategory } from '../data/exerciseLibrary';
+import { workoutTimeMs } from '../utils/workoutEngine';
+import { workoutRecords } from '../utils/records';
+// (moved to utils/records.js, shared with History's PR tags)
+export { workoutRecords };
 
 const CHECK_EVERY_MS = 60 * 1000;
 const PR_POST_MAX_AGE_MS = 3 * 86400000;
@@ -55,23 +58,6 @@ const writeSeen = (userId, set) => {
   }
 };
 
-// One workout's best session 1RM per exercise: { [exerciseId]: { value, calculated } }
-const bestsOf = workout => {
-  const out = {};
-  (workout?.slots || []).forEach(slot => {
-    const halves =
-      isSupersetCategory(slot?.category) && Array.isArray(slot.supersetSetsByExercise)
-        ? (slot.supersetExerciseIds || [slot.exerciseId, slot.secondaryExerciseId]).map((id, i) => [id, slot.supersetSetsByExercise[i], i])
-        : [[slot?.exerciseId, slot?.sets, 0]];
-    halves.forEach(([id, sets, half]) => {
-      if (!id) return;
-      const info = loggedExercise1RMInfo(id, sets || [], getSlotEquipmentChoice(slot, half));
-      if (info.value > (out[id]?.value || 0)) out[id] = { value: info.value, calculated: info.calculated };
-    });
-  });
-  return out;
-};
-
 /** A workout's exercise names (superset halves each), for a post: ['Barbell Bench Press', …] */
 export const workoutExerciseNames = workout =>
   Array.from(
@@ -84,21 +70,6 @@ export const workoutExerciseNames = workout =>
         .filter(Boolean)
     )
   );
-
-/** The records a workout set: exercises whose session 1RM beats every earlier logged one (first-ever logs don't count). */
-export const workoutRecords = (workout, history = []) => {
-  const t = workoutTimeMs(workout);
-  const before = {};
-  (history || []).forEach(w => {
-    if (!w || w.id === workout.id || workoutTimeMs(w) >= t) return;
-    Object.entries(bestsOf(w)).forEach(([id, b]) => {
-      if (b.value > (before[id] || 0)) before[id] = b.value;
-    });
-  });
-  return Object.entries(bestsOf(workout))
-    .filter(([id, b]) => before[id] > 0 && b.value > before[id])
-    .map(([id, b]) => ({ exerciseId: id, name: EXERCISE_MAP[id]?.name || id, value: b.value, calculated: b.calculated, previous: before[id] }));
-};
 
 export function useSocialFeed({ user, history, shareStatsWithFriends = true, autoPostPRs = true, appendSessionLog }) {
   const [posts, setPosts] = useState([]);

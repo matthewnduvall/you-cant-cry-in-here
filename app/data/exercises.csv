@@ -911,3 +911,4 @@ dumbbell_rdl_high_pull,Dumbbell High Pull,Thighs,Compound,Dumbbell,Dumbbell,Hams
 dumbbell_snatch,Dumbbell Snatch,Hips,Compound,Dumbbell,Dumbbell,Gluteus Maximus|Quadriceps|Hamstrings|Deltoid - Anterior|Deltoid - Lateral|Trapezius - Upper|Erector Spinae,false,85,barbell_power_clean|kettlebell_swing
 dumbbell_plank_pull_through,Dumbbell Plank Pull Through,Core,Accessory,Dumbbell,Dumbbell,Transverse Abdominis|Obliques|Rectus Abdominis|Deltoid - Anterior|Serratus Anterior,false,40,plank_shoulder_tap|plank
 triceps_push_up,Bodyweight Triceps Push-up,Upper Arms,Accessory,Bodyweight,,Triceps Brachii|Pectoralis Major - Sternal|Deltoid - Anterior,false,150,exrx_upper_arms_bodyweight_close_grip_push_up|diamond_push_up
+dumbbell_hollow_body_press,Dumbbell Hollow Body Press,Core,Accessory,Dumbbell / Kettlebell,Dumbbell,Rectus Abdominis|Transverse Abdominis|Obliques|Deltoid - Anterior|Triceps Brachii,false,40,hollow_holds|dumbbell_plank_pull_through

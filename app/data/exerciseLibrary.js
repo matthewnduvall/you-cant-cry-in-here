@@ -254,7 +254,9 @@ export const EXERCISE_NAME_ALIASES = {
   dumbbell_plank_pull_through: ['Plank Pull Through', 'Plank Pull-Through', 'Plank Pass Through', 'Dumbbell Plank Drag', 'DB Plank Pull Through'],
   triceps_push_up: ['Tricep Push-up', 'Tricep Push Up', 'Tricep Pushups', 'Triceps Push Up', 'Military Push-up'],
   // Russian Twist takes a dumbbell as an equipment option (Bodyweight / Dumbbell)
-  russian_twist: ['Russian Twist', 'Dumbbell Russian Twist', 'DB Russian Twist', 'Weighted Russian Twist']
+  russian_twist: ['Russian Twist', 'Dumbbell Russian Twist', 'DB Russian Twist', 'Weighted Russian Twist'],
+  // Lying in a hollow body hold, pressing the weights up (added 2026/11)
+  dumbbell_hollow_body_press: ['Hollow Body Press', 'Hollow Press', 'DB Hollow Body Press', 'Kettlebell Hollow Body Press']
 };
 
 const SECONDARY_MUSCLE_GROUPS = {

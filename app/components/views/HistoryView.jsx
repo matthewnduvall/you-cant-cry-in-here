@@ -1,5 +1,6 @@
 'use client';
 
+import { recordsByWorkout } from '../../utils/records';
 import React, { useState } from 'react';
 import { SHARED_CELL_BORDER, SHARED_GROUP_OUTER, SHARED_PICKER_GROUP, UI } from '../../styles/kineticTokens';
 import {
@@ -13,7 +14,6 @@ import {
   stripEquipmentFromExerciseName
 } from '../../data/exerciseLibrary';
 import {
-  getBestHistory1RMInfo,
   normalizeSlotLabels
 } from '../../utils/workoutEngine';
 import { CloseButton, DeleteButton } from '../Controls';
@@ -575,29 +575,16 @@ export function HistoryView({
     ? filteredHistory.slice(historyPage * PAGE_SIZE, (historyPage + 1) * PAGE_SIZE)
     : filteredHistory.slice(0, INITIAL_LIMIT);
 
-  // Track which History workout IDs store the all-time highest 1RM / calculated 1RM for any exercise
-  const prWorkoutIds = (() => {
-    const ids = new Set();
-    const exerciseIdsInHistory = new Set(EXERCISE_LIBRARY.map(e => e.id));
-    (history || []).forEach(w => {
-      (w?.slots || []).forEach(slot => {
-        if (slot?.exerciseId) exerciseIdsInHistory.add(slot.exerciseId);
-        if (slot?.secondaryExerciseId) exerciseIdsInHistory.add(slot.secondaryExerciseId);
-        if (Array.isArray(slot?.supersetExerciseIds)) {
-          slot.supersetExerciseIds.forEach(id => {
-            if (id) exerciseIdsInHistory.add(id);
-          });
-        }
-      });
-    });
-    exerciseIdsInHistory.forEach(exId => {
-      const info = getBestHistory1RMInfo(exId, history);
-      if (info.best > 0 && info.workoutId) {
-        ids.add(info.workoutId);
-      }
-    });
-    return ids;
-  })();
+  // PR tags: workouts that set a record when they were logged — an exercise's session 1RM beat every earlier logged
+  // session of it (first logs don't count); the same rule as the feed's NEW RECORD posts (utils/records.js). With an
+  // exercise picked in the filter, only that exercise's records count.
+  const recordIds = recordsByWorkout(history);
+  const prWorkoutIds = {
+    has: id => {
+      const ids = recordIds.get(id);
+      return Boolean(ids && (historyFilter.exerciseId ? ids.has(historyFilter.exerciseId) : ids.size > 0));
+    }
+  };
 
   const stdActionBtnStyle = {
     width: '96px',
