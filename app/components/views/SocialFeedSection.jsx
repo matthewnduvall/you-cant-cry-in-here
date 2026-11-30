@@ -630,7 +630,7 @@ function PostBody({ post }) {
   );
 }
 
-function PostCard({ post, me, nowMs, photoOf, onReact, onComment, onDeleteComment, onDelete, onStart, onOpenProfile }) {
+function PostCard({ post, me, nowMs, photoOf, onReact, onComment, onDeleteComment, onDelete, onStart, onOpenProfile, onOpenWorkout }) {
   const [showComments, setShowComments] = useState(false);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -683,7 +683,26 @@ function PostCard({ post, me, nowMs, photoOf, onReact, onComment, onDeleteCommen
       </div>
 
       {post.caption && <div style={{ fontSize: '14px', color: '#FFFFFF', lineHeight: 1.45, marginBottom: '8px', whiteSpace: 'pre-wrap' }}>{post.caption}</div>}
-      <PostBody post={post} />
+      {/* A workout or its records: tapping the body opens that History entry (yours in the History editor, a
+          friend's as the locked preview of their logged copy) */}
+      {(post.kind === 'workout' || post.kind === 'pr') && post.ref_id && onOpenWorkout ? (
+        <button
+          type="button"
+          onClick={() => onOpenWorkout(post)}
+          aria-label={`Open ${mine ? 'this' : `@${post.username || 'friend'}'s`} workout in History`}
+          style={{
+            display: 'flex', alignItems: 'center', gap: '8px', width: '100%', background: 'none', border: 'none', padding: 0,
+            cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', color: 'inherit'
+          }}
+        >
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <PostBody post={post} />
+          </span>
+          <span aria-hidden="true" style={{ color: '#9A9A9A', fontSize: '20px', flexShrink: 0 }}>›</span>
+        </button>
+      ) : (
+        <PostBody post={post} />
+      )}
       {canStart && (
         <div style={{ marginTop: '10px' }}>
           <button type="button" style={{ ...smallBtn, backgroundColor: '#2A2A2A', color: '#FFFFFF' }} onClick={() => onStart(post)}>
@@ -808,6 +827,8 @@ export function SocialFeedSection({
   shareStatsWithFriends = true,
   // A friend's posted workout / routine: START opens it as a preview; LOAD loads the routine
   onStartPost,
+  // Tapping a workout / record post: its History entry
+  onOpenPostWorkout,
   onOpenProfile,
   onSignIn
 }) {
@@ -936,6 +957,7 @@ export function SocialFeedSection({
             onDelete={social.removePost}
             onStart={onStartPost}
             onOpenProfile={onOpenProfile}
+            onOpenWorkout={onOpenPostWorkout}
           />
         ))}
         </>

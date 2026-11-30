@@ -27,9 +27,11 @@ export const openFromMenu = async (page, label) => {
   await page.locator('nav').getByText(label, { exact: true }).first().click();
 };
 
-/** Picks ATHLETE or COACH in the footer's app-mode toggle (on every page). */
+/** Picks ATHLETE or COACH in the menu's app-mode toggle (under the profile), then closes the menu. */
 export const setAppMode = async (page, mode) => {
+  await page.getByRole('button', { name: 'Open navigation menu' }).click();
   await page.getByRole('tablist', { name: 'App mode' }).getByRole('tab', { name: mode, exact: true }).click();
+  await page.getByRole('button', { name: 'Close menu' }).click();
 };
 
 /** NEW SESSION in ATHLETE or COACH mode (SIMPLE / ADVANCED are the old names, still accepted). */

@@ -46,3 +46,28 @@ body {
   overscroll-behavior-x: none;
   max-width: 100%;
 }
+
+/* Portrait only. A phone turned sideways (landscape, short screen, touch) is covered by a notice to turn it upright;
+   the app stays mounted underneath, so nothing is lost. iPhone web apps can't lock the rotation themselves (the
+   manifest's orientation is ignored there); the native app will. */
+.cr-rotate-cover {
+  display: none;
+}
+@media (orientation: landscape) and (max-height: 520px) and (pointer: coarse) {
+  .cr-rotate-cover {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+    background: #000000;
+    color: #ffffff;
+    font-size: 16px;
+    text-align: center;
+    touch-action: none;
+  }
+}

@@ -240,26 +240,14 @@ export default function App() {
   // ATHLETE for new accounts (nothing saved yet); a saved COACH stays
   const [sessionMode, setSessionMode] = useState('easy');
   // ATHLETE / COACH, app-wide (stored as settings.sessionMode: 'easy' = ATHLETE, 'advanced' = COACH; the footer's
-  // toggle on every page). ATHLETE keeps everything to what's needed to train: the simple exercise card everywhere, no
+  // toggle in the menu, under the profile). ATHLETE keeps everything to what's needed to train: the simple exercise card everywhere, no
   // PROGRAM / WEEK / DAY row, no CONSOLE, no ACCURACY / REP CURVE, no stimulus thresholds, Configuration without
   // TRAINING, and programs without their variables, cycle reviews, COPY and cycle settings. COACH shows everything.
   const athleteMode = sessionMode === 'easy';
-  // Switching modes changes how tall the page above the footer is: the toggle stays exactly where it was on screen
-  // (its position is measured before the switch and the page scrolled by the difference after it)
-  const modeToggleRef = useRef(null);
-  const modeAnchorTopRef = useRef(null);
+  // The menu's ATHLETE / COACH toggle (under the profile)
   const switchAppMode = mode => {
-    if (mode === sessionMode) return;
-    modeAnchorTopRef.current = modeToggleRef.current?.getBoundingClientRect().top ?? null;
-    setSessionMode(mode);
+    if (mode !== sessionMode) setSessionMode(mode);
   };
-  useLayoutEffect(() => {
-    const before = modeAnchorTopRef.current;
-    modeAnchorTopRef.current = null;
-    if (before === null || typeof window === 'undefined') return;
-    const after = modeToggleRef.current?.getBoundingClientRect().top;
-    if (Number.isFinite(after) && Math.abs(after - before) > 0.5) window.scrollBy(0, after - before);
-  }, [sessionMode]);
   // Routines page -> PLAYLISTS: named, ordered groups of saved routines ([{ id, name, routineKeys, nextKey }])
   const [routinePlaylists, setRoutinePlaylists] = useState([]);
   // The program open on the Programs page ('builtin:<id>' | 'own:<id>' | null): part of the page's place in the back
@@ -672,6 +660,7 @@ export default function App() {
     handleInsertSetAtPosition,
     handleRecalculateSlotWeights,
     handleSkipDeload,
+    handleUpdateSlotNotes,
     handleResetSlot,
     handleChangeProgramWeek,
     handleChangeSessionProgram,
@@ -1051,9 +1040,9 @@ export default function App() {
   const homeRank = useMemo(
     () =>
       user
-        ? getBig3BwRank({ oneRepMaxes: effectiveOneRepMaxes, friendsList, userBodyweightLbs, userId: user.id, userSex })
+        ? getBig3BwRank({ oneRepMaxes: effectiveOneRepMaxes, friendsList, userBodyweightLbs, userId: user.id, userSex, history })
         : null,
-    [user, effectiveOneRepMaxes, friendsList, userBodyweightLbs, userSex]
+    [user, effectiveOneRepMaxes, friendsList, userBodyweightLbs, userSex, history]
   );
 
   // Home's TO GOAL tile: the STRENGTH CLASS GOAL row's TO GO (goal total − the tracked lifts' latest 1RMs added up;
@@ -1111,6 +1100,22 @@ export default function App() {
     }
     confirmReplaceSession(`@${friendName}'s ${p.title || 'routine'}`, () =>
       handleDirectLoadRoutine({ key: `feed_${post.id}`, label: p.title || 'Routine', slots: p.slots || [], friendName }, 'session')
+    );
+  };
+  // Tapping a workout / record post: its History entry — yours opens in the History editor, a friend's as the locked
+  // preview of their logged copy (else the post's own copy of it)
+  const handleOpenPostWorkout = post => {
+    const p = post?.payload || {};
+    if (user && post?.user_id === user.id) {
+      if ((history || []).some(w => w?.id === post.ref_id)) openHistoryWorkout(post.ref_id);
+      // (deleted from History since: the History page)
+      else setCurrentView('history_log');
+      return;
+    }
+    const logged = (friendsList || []).find(f => f?.id === post.user_id)?.history?.find(w => w?.id === post.ref_id);
+    openFriendWorkoutPreview(
+      logged || { id: post.ref_id || post.id, title: p.title || 'Workout', startedAt: p.date || post.created_at, slots: p.slots || [] },
+      post?.username || 'friend'
     );
   };
   // A post's author: your profile, or a friend's
@@ -1364,8 +1369,25 @@ export default function App() {
     hasLiveSession: (activeSession?.slots || []).length > 0,
     onAutoFinish: () => {
       const saved = handleAutoFinishActiveSession();
-      if (saved) setIdleFinishNotice('No activity for 15 minutes, so your session was finished and saved to History.');
-      return saved;
+      // POST is a SHARING DEFAULT too: an auto-finished workout goes to your friends' feeds when it's on
+      const posted = Boolean(saved && user && shareDefaults?.postToFeed !== false && saved.slots?.length);
+      if (posted) {
+        social.postWorkout({
+          kind: 'workout',
+          refId: saved.id,
+          title: stripDateFromTitle(saved.title) || 'Workout',
+          date: saved.startedAt || null,
+          exercises: workoutExerciseNames(saved),
+          slots: routineSlotsForStorage(saved.slots),
+          caption: ''
+        });
+      }
+      if (saved) {
+        setIdleFinishNotice(
+          `No activity for 15 minutes, so your session was finished and saved to History${posted ? " and posted to your friends' feeds" : ''}.`
+        );
+      }
+      return Boolean(saved);
     }
   });
 
@@ -1383,6 +1405,12 @@ export default function App() {
   return (
     <div className="kinetic-app min-h-screen flex justify-center bg-black text-white">
       <style>{KINETIC_CSS}</style>
+
+      {/* Portrait only: shown by globals.css when a phone is turned sideways (iPhone web apps can't lock rotation) */}
+      <div className="cr-rotate-cover" role="alert" aria-live="polite">
+        <span style={{ fontSize: '20px', fontWeight: 300 }}>Turn your phone upright.</span>
+        <span style={{ fontSize: '12px', color: '#9A9A9A', maxWidth: '280px' }}>This app works in portrait. Your session is kept.</span>
+      </div>
 
       <div
         style={{
@@ -1419,6 +1447,7 @@ export default function App() {
           }
           receivedRoutineCount={routineShares.incoming.length}
           sessionMode={sessionMode}
+          onChangeAppMode={switchAppMode}
           onOpenSession={handleOpenNewSession}
           hasActiveSession={Boolean(activeSession?.slots?.length > 0)}
           pendingRequestCount={(pendingIncomingRequests || []).length}
@@ -1518,12 +1547,14 @@ export default function App() {
                   friendsList={friendsList}
                   shareStatsWithFriends={shareStatsWithFriends}
                   onStartPost={handleStartPost}
+                  onOpenPostWorkout={handleOpenPostWorkout}
                   onOpenProfile={handleOpenPostAuthor}
                   onSignIn={() => setCurrentView('auth')}
                 />
               }
               goalClassName={targetStandardClass}
               goalLiftsLabel={homeGoal.liftsLabel}
+              goalEstimated={Boolean(homeGoal.latestEstimated)}
               activeSessionSummary={
                 activeSession?.slots?.length > 0
                   ? (() => {
@@ -1575,6 +1606,7 @@ export default function App() {
               handleInsertSetAtPosition={handleInsertSetAtPosition}
               handleRecalculateSlotWeights={handleRecalculateSlotWeights}
               handleSkipDeload={handleSkipDeload}
+              handleUpdateSlotNotes={handleUpdateSlotNotes}
               handleResetSlot={handleResetSlot}
               handleToggleSetLock={handleToggleSetLock}
               handleToggleSetDone={handleToggleSetDone}
@@ -1945,23 +1977,6 @@ export default function App() {
             color: '#9A9A9A'
           }}
         >
-          {/* ATHLETE / COACH: the whole app's level of detail (persistent; settings.sessionMode) */}
-          <div ref={modeToggleRef} style={{ maxWidth: '320px', margin: '0 auto 12px' }}>
-            <AttachedTabStrip
-              rounded
-              ariaLabel="App mode"
-              tabs={[
-                { id: 'easy', label: 'ATHLETE' },
-                { id: 'advanced', label: 'COACH' }
-              ]}
-              value={athleteMode ? 'easy' : 'advanced'}
-              onChange={switchAppMode}
-              fontSize="11px"
-            />
-            <div style={{ marginTop: '6px', fontSize: '11px', fontWeight: 400, letterSpacing: 0, color: '#8A8A8A', fontFamily: 'var(--dp-typography-face)' }}>
-              {athleteMode ? 'Athlete: just what you need to train.' : 'Coach: every setting, plan and formula.'}
-            </div>
-          </div>
           Copyright © 2026 MaNoDuV LLC
         </footer>
 

@@ -708,7 +708,8 @@ export const estimateSet1RM = (st, priorHard = 0, exerciseId = null) => {
 export const isCalculated1RMSet = set =>
   Math.max(1, Number(set?.reps) || 1) > 1 || Boolean(set?.estimated) || setReportedRir(set) > 0;
 /** "225" for a true 1RM, "225*" for a calculated one. */
-export const oneRepMaxLabel = (value, calculated) => `${value}${calculated ? '*' : ''}`;
+// ~ = estimated from a related lift (utils/big3Estimates.js), which takes the place of the asterisk
+export const oneRepMaxLabel = (value, calculated, estimated = false) => (estimated ? `~${value}` : `${value}${calculated ? '*' : ''}`);
 /** Best 1RM over sets: { value, calculated } (on a tie a true single wins). */
 export const best1RMInfoOfSets = (sets = []) => {
   let value = 0;
@@ -734,8 +735,9 @@ export const best1RMInfoOfSets = (sets = []) => {
  * such single, `calculated: false`). { value, calculated, setId (the single, else null), sets (the sets used) }.
  * History scanners use it per session through loggedExercise1RMInfo.
  */
-// Rep-based 1RM estimates lose accuracy past about 12–15 reps: sets of HIGH_REP_LIMIT reps or more are left out of an
-// exercise's 1RM when it has lower-rep working sets (an exercise of only high-rep sets still uses them, flagged).
+// Rep-based 1RM estimates lose accuracy past about 12–15 reps. Sets of HIGH_REP_LIMIT reps or more still count in an
+// exercise's 1RM (leaving them out took away any sense of progress on high-rep exercises); they are flagged
+// (`highRepCount`, the weight pop-up's "!") as a rough guide.
 export const HIGH_REP_LIMIT = 15;
 // Sets nearer failure are trusted more (people misjudge reps in reserve most when far from failure): each working
 // set's estimate counts 1 ÷ (1 + 0.25 × its reported RIR) in the average (RIR 0 = 1, RIR 2 ≈ 0.67, RIR 4 = 0.5).
@@ -745,17 +747,17 @@ export const exercise1RMInfoOfSets = (sets = [], exerciseId = null) => {
   const weighted = (sets || []).filter(st => (Number(st?.weight) || 0) > 0);
   const allWorking = weighted.filter(st => normalizeSetType(st?.type) !== 'Warmup');
   const lowRep = allWorking.filter(st => (Number(st?.reps) || 0) < HIGH_REP_LIMIT);
-  // (high-rep sets out when there are others; their fatigue order is kept from the full list below)
-  const working = lowRep.length > 0 ? lowRep : allWorking;
-  const highRepExcluded = allWorking.length - working.length;
+  // Every working set counts, high-rep ones included (flagged: highRepCount / highRepOnly)
+  const working = allWorking;
+  const highRepCount = allWorking.length - lowRep.length;
   const highRepOnly = lowRep.length === 0 && allWorking.length > 0;
   const pool = working.length > 0 ? working : weighted;
-  if (pool.length === 0) return { value: 0, calculated: false, setId: null, sets: [], highRepExcluded: 0, highRepOnly: false };
+  if (pool.length === 0) return { value: 0, calculated: false, setId: null, sets: [], highRepCount: 0, highRepOnly: false };
   // A real 1RM (a working set lifted for 1 rep, nothing in reserve): that set alone is the exercise's 1RM
   const singles = working.filter(st => !isCalculated1RMSet(st));
   if (singles.length > 0) {
     const top = singles.reduce((a, b) => ((Number(b.weight) || 0) > (Number(a.weight) || 0) ? b : a));
-    return { value: Math.round(Number(top.weight) || 0), calculated: false, setId: top?.id || null, sets: [top], highRepExcluded, highRepOnly: false };
+    return { value: Math.round(Number(top.weight) || 0), calculated: false, setId: top?.id || null, sets: [top], highRepCount, highRepOnly: false };
   }
   // Otherwise calculated from the whole exercise: the average of its working sets' estimates, sets nearer failure
   // counting more (failureTrust); each counts the fatigue of the working sets done before it (high-rep ones included)
@@ -768,7 +770,7 @@ export const exercise1RMInfoOfSets = (sets = [], exerciseId = null) => {
     total += trust;
   });
   const value = total > 0 ? Math.round(sum / total) : 0;
-  return { value, calculated: true, setId: null, sets: pool, highRepExcluded, highRepOnly };
+  return { value, calculated: true, setId: null, sets: pool, highRepCount, highRepOnly };
 };
 
 /**

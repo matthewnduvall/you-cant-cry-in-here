@@ -7,6 +7,8 @@ import { Button, AttachedTabStrip } from '../Controls';
 import { dotsScore } from '../../utils/dots';
 import { buildHistoryPRRanges, buildHistoryPRs, getBestHistory1RMInfo, oneRepMaxLabel, withEngineBodyweight } from '../../utils/workoutEngine';
 import { withAthleteModel } from '../../utils/modelLearning';
+import { big3WithEstimates } from '../../utils/big3Estimates';
+import { EstimatedOneRepMaxKey } from '../LiftGoals';
 import { UI } from '../../styles/kineticTokens';
 import {
   EXERCISE_MAP,
@@ -86,8 +88,13 @@ function buildTop10WithSelfSlot(sortedEntries, valueOf = null) {
 
 // Everything the boards need from an athlete's logged History: PRs, MOST IMPROVED ranges, and which of the
 // Big 3 + OHP bests are calculated (asterisk)
-const statsOf = hist => ({
-  prs: buildHistoryPRs(hist),
+// Each Big 3 / OHP lift counts the higher of its PR and its best estimate from related lifts (est, marked ~)
+const statsOf = hist => {
+  const prs = buildHistoryPRs(hist);
+  return { ...statsCore(hist, prs), est: big3WithEstimates(prs, hist) };
+};
+const statsCore = (hist, prs) => ({
+  prs,
   ranges: buildHistoryPRRanges(hist),
   best: Object.fromEntries(
     [...BIG_THREE_LIFT_IDS, 'overhead_press'].map(liftId => [liftId, getBestHistory1RMInfo(liftId, hist || [])])
@@ -99,9 +106,11 @@ const statsOf = hist => ({
  * the board: you and the friends with something logged and a bodyweight saved, ranked by the ratio. Returns
  * { rank, of } (rank 1 = top), or null when you have no Big 3 logged.
  */
-export function getBig3BwRank({ oneRepMaxes = {}, friendsList = [], userBodyweightLbs = 220, userId = null, userSex = null }) {
+export function getBig3BwRank({ oneRepMaxes = {}, friendsList = [], userBodyweightLbs = 220, userId = null, userSex = null, history = [] }) {
   const selfBw = Math.max(50, Number(userBodyweightLbs) || 220);
-  const selfTotal = BIG_THREE_LIFT_IDS.reduce((n, id) => n + (Number(oneRepMaxes?.[id]) || 0), 0);
+  // (estimates from related lifts count, as on the board)
+  const selfValues = big3WithEstimates(oneRepMaxes, history).values;
+  const selfTotal = BIG_THREE_LIFT_IDS.reduce((n, id) => n + (Number(selfValues?.[id]) || 0), 0);
   if (!(selfTotal > 0)) return null;
   const self = dotsScore(selfTotal, selfBw, userSex);
   const seen = new Set(userId ? [String(userId)] : []);
@@ -113,7 +122,9 @@ export function getBig3BwRank({ oneRepMaxes = {}, friendsList = [], userBodyweig
     const bw = rankingBwOf(f);
     if (!(bw > 0)) return;
     // (their own bodyweight and their own learned model: rep curves and fatigue)
-    const prs = withEngineBodyweight(bw, () => withAthleteModel(f.history, () => buildHistoryPRs(f.history)));
+    const prs = withEngineBodyweight(bw, () =>
+      withAthleteModel(f.history, () => big3WithEstimates(buildHistoryPRs(f.history), f.history).values)
+    );
     const total = BIG_THREE_LIFT_IDS.reduce((n, liftId) => n + (Number(prs?.[liftId]) || 0), 0);
     if (total > 0) others.push(dotsScore(total, bw, rankingSexOf(f)));
   });
@@ -172,10 +183,14 @@ export function LeaderboardView({
   );
 
   // 1. BIG 3 TOTAL, BIG 3 NORMALIZED & OVERHEAD PRESS NORMALIZED (Strictly from logged PRs — no fake fallbacks)
-  const selfBench = Number(oneRepMaxes.barbell_bench_press) || 0;
-  const selfSquat = Number(oneRepMaxes.barbell_back_squat) || 0;
-  const selfDead = Number(oneRepMaxes.barbell_deadlift) || 0;
-  const selfOhp = Number(oneRepMaxes.overhead_press) || 0;
+  // Your PRs, or a higher estimate from a related lift (~)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const selfEst = useMemo(() => big3WithEstimates(oneRepMaxes, history), [oneRepMaxes, history, userBodyweightLbs]);
+  const selfBench = Number(selfEst.values.barbell_bench_press) || 0;
+  const selfSquat = Number(selfEst.values.barbell_back_squat) || 0;
+  const selfDead = Number(selfEst.values.barbell_deadlift) || 0;
+  const selfOhp = Number(selfEst.values.overhead_press) || 0;
+  const big3Estimated = est => BIG_THREE_LIFT_IDS.some(id => Boolean(est.estimated[id]));
   const selfBig3Total = selfBench + selfSquat + selfDead;
   // * = a 1RM in it was calculated from reps (not lifted for 1 rep); a total is marked if any lift in it is
   const isCalc = (liftId, value, stats) => {
@@ -209,10 +224,12 @@ export function LeaderboardView({
       bw: selfBw,
       total: selfBig3Total,
       totalCalculated: big3Calculated([selfBench, selfSquat, selfDead], selfStats),
+      totalEstimated: big3Estimated(selfEst),
       normalized: dotsScore(selfBig3Total, selfBw, userSex),
       standing: selfStanding,
       ohp: selfOhp,
       ohpCalculated: isCalc('overhead_press', selfOhp, selfStats),
+      ohpEstimated: Boolean(selfEst.estimated.overhead_press),
       ohpNormalized: dotsScore(selfOhp, selfBw, userSex),
       ohpStanding: selfOhpStanding
     },
@@ -223,7 +240,8 @@ export function LeaderboardView({
       const fBw = fBwKnown ? rankingBwOf(f) : 200;
       // Their PRs from their logged History only (no data = 0)
       const fStats = friendStats.get(f);
-      const fHistPrs = fStats.prs;
+      // (or a higher estimate from a related lift, ~)
+      const fHistPrs = fStats.est.values;
       const fBench = Number(fHistPrs.barbell_bench_press) || 0;
       const fSquat = Number(fHistPrs.barbell_back_squat) || 0;
       const fDead = Number(fHistPrs.barbell_deadlift) || 0;
@@ -250,10 +268,12 @@ export function LeaderboardView({
         bw: fBw,
         total: fTotal,
         totalCalculated: big3Calculated([fBench, fSquat, fDead], fStats),
+        totalEstimated: big3Estimated(fStats.est),
         normalized: dotsScore(fTotal, fBw, rankingSexOf(f)),
         standing: fBwKnown ? fStanding : null,
         ohp: fOhp,
         ohpCalculated: isCalc('overhead_press', fOhp, fStats),
+        ohpEstimated: Boolean(fStats.est.estimated.overhead_press),
         ohpNormalized: dotsScore(fOhp, fBw, rankingSexOf(f)),
         ohpStanding: fBwKnown ? fOhpStanding : null
       };
@@ -394,7 +414,7 @@ export function LeaderboardView({
             </div>
             </div>
             <span style={{ fontSize: '16px', fontWeight: 500, color: entry.unlogged ? '#8A8A8A' : 'var(--dp-color-accent)' }}>
-              {entry.unlogged ? '—' : `${oneRepMaxLabel(entry.total, entry.totalCalculated)} LB`}
+              {entry.unlogged ? '—' : `${oneRepMaxLabel(entry.total, entry.totalCalculated, entry.totalEstimated)} LB`}
             </span>
           </IOSListRow>
         ))}
@@ -427,7 +447,7 @@ export function LeaderboardView({
                 <span style={NOT_LOGGED_STYLE}>BIG 3 NOT LOGGED YET</span>
               ) : (
                 <span style={{ fontSize: '11px', fontWeight: 500, color: '#9A9A9A', textTransform: 'uppercase' }}>
-                  {oneRepMaxLabel(entry.total, entry.totalCalculated)} LB •{' '}
+                  {oneRepMaxLabel(entry.total, entry.totalCalculated, entry.totalEstimated)} LB •{' '}
                   <strong style={{ color: 'var(--dp-color-accent)', fontWeight: 500 }}>{entry.standing.toUpperCase()}</strong>
                 </span>
               )}
@@ -467,7 +487,7 @@ export function LeaderboardView({
                 <span style={NOT_LOGGED_STYLE}>OVERHEAD PRESS NOT LOGGED YET</span>
               ) : (
                 <span style={{ fontSize: '11px', fontWeight: 500, color: '#9A9A9A', textTransform: 'uppercase' }}>
-                  {oneRepMaxLabel(entry.ohp, entry.ohpCalculated)} LB •{' '}
+                  {oneRepMaxLabel(entry.ohp, entry.ohpCalculated, entry.ohpEstimated)} LB •{' '}
                   <strong style={{ color: 'var(--dp-color-accent)', fontWeight: 500 }}>{entry.ohpStanding.toUpperCase()}</strong>
                 </span>
               )}
@@ -552,6 +572,10 @@ export function LeaderboardView({
             </IOSListRow>
           ))}
         </IOSListSection>
+      )}
+      {/* The tilde's key, on the lift boards whenever a value there is an estimate from a related lift */}
+      {user && ['big3_total', 'big3_normalized', 'ohp_normalized'].includes(activeTab) && rawAthletes.some(a => a.totalEstimated || a.ohpEstimated) && (
+        <EstimatedOneRepMaxKey style={{ padding: '8px var(--dp-spacing-gutter) 0' }} />
       )}
     </div>
   );

@@ -3,6 +3,7 @@
 import React from 'react';
 import { PROGRAMS, getProgram, getProgramContext, isCustomProgramId } from '../data/programs';
 import { SFSymbol, SessionRestTimerBar, SessionTitleBar } from './Primitives';
+import { AttachedTabStrip } from './Controls';
 import { ProfileAvatar } from './ProfileAvatar';
 import { getNextIncompleteSetInfo } from '../utils/workoutEngine';
 import { formatDateYMD, parseYMDToISO } from '../data/exerciseLibrary';
@@ -83,6 +84,42 @@ function CountBadge({ count }) {
   );
 }
 
+// Keeps the locked header on screen on iPhones. Sticky (and fixed) elements are placed against the layout viewport;
+// when the keyboard opens, iOS scrolls the visible part of the page (the visual viewport) inside it, so the header
+// slid off the top, and iOS can leave that offset behind after the keyboard closes. The header is moved down by
+// that offset while it lasts, and once the keyboard is gone a leftover offset is cleared with a 0 px scroll.
+function useHeaderStaysOnScreen(ref) {
+  React.useEffect(() => {
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    if (!vv) return undefined;
+    let frame = 0;
+    const place = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const el = ref.current;
+        if (!el) return;
+        // While a pop-up holds the page (body fixed), leave the header where it is
+        const offset = document.body.style.position === 'fixed' ? 0 : Math.max(0, Math.round(vv.offsetTop));
+        el.style.transform = offset > 0 ? `translateY(${offset}px)` : '';
+      });
+    };
+    const settle = () => {
+      place();
+      // Keyboard closed but iOS left the visible area shifted: nudge the page so the layout catches up
+      if (vv.offsetTop > 0 && Math.abs(window.innerHeight - vv.height) < 80) window.scrollBy(0, 0);
+    };
+    vv.addEventListener('scroll', place);
+    vv.addEventListener('resize', settle);
+    window.addEventListener('focusout', settle);
+    return () => {
+      cancelAnimationFrame(frame);
+      vv.removeEventListener('scroll', place);
+      vv.removeEventListener('resize', settle);
+      window.removeEventListener('focusout', settle);
+    };
+  }, [ref]);
+}
+
 export function AppHeaderAndDrawer({
   currentView,
   setCurrentView,
@@ -138,12 +175,17 @@ export function AppHeaderAndDrawer({
   hasActiveSession = false,
   pendingRequestCount = 0,
   // Opens the Social page on its INBOX tab
-  onOpenInbox
+  onOpenInbox,
+  // ATHLETE / COACH (the toggle under the profile in the menu): onChangeAppMode('easy' | 'advanced')
+  onChangeAppMode
 }) {
+  const headerRef = React.useRef(null);
+  useHeaderStaysOnScreen(headerRef);
   return (
     <>
       {/* TOP NAVIGATION BAR */}
       <header
+        ref={headerRef}
         style={{
           position: 'sticky',
           top: 0,
@@ -420,6 +462,7 @@ export function AppHeaderAndDrawer({
                     fontWeight: 400,
                     cursor: 'pointer'
                   }}
+                  aria-label="Close menu"
                 >
                   ✕
                 </button>
@@ -546,6 +589,26 @@ export function AppHeaderAndDrawer({
                       lead: user ? <ProfileAvatar photo={profilePhoto} username={user.username} size={28} /> : null
                     })}
                     </div>
+                    {/* ATHLETE / COACH: the whole app's level of detail (persistent; settings.sessionMode), under the
+                        profile — it describes how you use the app */}
+                    {onChangeAppMode && (
+                      <div style={{ marginTop: '-8px' }}>
+                        <AttachedTabStrip
+                          rounded
+                          ariaLabel="App mode"
+                          tabs={[
+                            { id: 'easy', label: 'ATHLETE' },
+                            { id: 'advanced', label: 'COACH' }
+                          ]}
+                          value={sessionMode === 'easy' ? 'easy' : 'advanced'}
+                          onChange={onChangeAppMode}
+                          fontSize="11px"
+                        />
+                        <div style={{ ...UI.sentence, marginTop: '6px', padding: '0 4px', fontSize: '12px', color: '#8A8A8A' }}>
+                          {sessionMode === 'easy' ? 'Athlete: just what you need to train.' : 'Coach: every setting, plan and formula.'}
+                        </div>
+                      </div>
+                    )}
                     {groups.map(g => (
                       <nav key={g.title} aria-label={g.title.toLowerCase()}>
                         <div style={{ ...UI.capsLabel, padding: '0 4px', marginBottom: '6px' }}>{g.title}</div>

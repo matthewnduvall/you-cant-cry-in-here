@@ -184,7 +184,7 @@ export function PlateCalculatorModal({
           // * = calculated from reps (not lifted for 1 rep)
           // The set being picked keeps its type and intensity (only its weight is the one on the pop-up)
           const pickedSet = sessionSets.find(st => st && st.id === plateCalcTarget.setId) || {};
-          const { value: current1RM, calculated: currentCalculated, highRepExcluded = 0, highRepOnly = false } = exercise1RMInfoOfSets(
+          const { value: current1RM, calculated: currentCalculated, highRepCount = 0, highRepOnly = false } = exercise1RMInfoOfSets(
             // Bodyweight-type exercises count bodyweight (the picked weight is what's added)
             withEffectiveLoad(plateCalcTarget.exerciseId, [
               { ...pickedSet, weight: currentTotal, reps: plateCalcTarget.setReps ?? pickedSet.reps },
@@ -277,8 +277,8 @@ export function PlateCalculatorModal({
                     <span style={oneRepMaxLabel('var(--dp-color-accent)')}>1RM PR</span>
                     <span style={oneRepMaxValue}>{prValue > 0 ? oneRepMaxText(prValue, prCalculated) : '—'}</span>
                   </button>
-                  {highRepExcluded > 0 || highRepOnly ? (
-                    // High-rep sets in play: a "!" — tap for why they don't count (or why this 1RM is rough)
+                  {highRepCount > 0 ? (
+                    // High-rep sets in play: a "!" — tap for why this 1RM is a rough guide
                     <button
                       type="button"
                       aria-label="1RM current: some sets are 15 reps or more. Tap to find out why that matters"
@@ -309,7 +309,7 @@ export function PlateCalculatorModal({
                         <p style={{ ...UI.sentence, color: '#BDBDBD', margin: '0 0 16px', textAlign: 'left', lineHeight: 1.5 }}>
                           {highRepOnly
                             ? 'Every working set of this exercise is 15 reps or more. Rep-based 1RM estimates lose accuracy past about 12 to 15 reps, so this 1RM is only a rough guide. Log a set of fewer reps to firm it up.'
-                            : `${highRepExcluded === 1 ? '1 set of 15 reps or more is' : `${highRepExcluded} sets of 15 reps or more are`} left out of this 1RM. Rep-based 1RM estimates lose accuracy past about 12 to 15 reps, so the 1RM comes from your lower-rep sets. The high-rep sets still count toward your training and the Stimulus map.`}
+                            : `${highRepCount === 1 ? '1 set of 15 reps or more counts' : `${highRepCount} sets of 15 reps or more count`} in this 1RM. Rep-based 1RM estimates lose accuracy past about 12 to 15 reps, so treat it as a rough guide; your lower-rep sets firm it up.`}
                         </p>
                         <button type="button" className="kinetic-btn" onClick={() => setHighRepInfoOpen(false)} style={{ ...UI.primaryBtnCenter, width: '100%' }}>
                           GOT IT

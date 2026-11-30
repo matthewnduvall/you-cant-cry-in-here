@@ -11,6 +11,8 @@
 import { INTENSITY_MODES, formatIntensity } from '../utils/intensity';
 import { IntensityEditorModal } from './IntensityEditorModal';
 import { SchemeEditorModal, schemeButtonLabel } from './SchemeEditorModal';
+import { ExerciseNoteModal } from './ExerciseNoteModal';
+import { getLastExerciseNote, getLastExerciseSetup, slotNote } from '../utils/exerciseMemory';
 import { getProgram } from '../data/programs';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
@@ -304,8 +306,13 @@ export function SlotEditor({
   // A strip attached to the card's top edge (a synced session's YOU | @friend), inside its rounded corners
   topStrip = null,
   // The 1RM box's LAST / PR open the History workout they come from (openHistoryWorkout in page.js); none = not links
-  onOpenHistoryWorkout = null
+  onOpenHistoryWorkout = null,
+  // COACH: the NOTE button beside RESET (saved with the workout; the last note shows the next time):
+  // onChangeNote(notes: string[]) — one per exercise on the card
+  onChangeNote = null
 }) {
+  // The NOTE pop-up is open
+  const [noteOpen, setNoteOpen] = useState(false);
   // The INTENSITY pop-up: { exIdx, set, label } while open
   const [intensityTarget, setIntensityTarget] = useState(null);
   // The SCHEME pop-up (scheme + sets + reps) is open
@@ -364,6 +371,15 @@ export function SlotEditor({
       ]
     : [slot.exerciseId];
   const schemes = isSuperset ? getSupersetSchemes(slot) : [slot.scheme || '5x8'];
+  // NOTE (COACH): this session's note per exercise, and the last one logged on it (the workout being edited left out)
+  const noteHalves = onChangeNote
+    ? halves.map(h => ({
+        name: EXERCISE_MAP[supIds[h]]?.name || '',
+        note: slotNote(slot, h),
+        last: getLastExerciseNote(supIds[h], history, workoutId)
+      }))
+    : [];
+  const noteState = { current: noteHalves.some(h => h.note), last: noteHalves.some(h => h.last) };
 
   // One picker per exercise. A superset is two full pickers (type, muscle, equipment, exercise, scheme).
   const pickerState = half => {
@@ -471,11 +487,15 @@ export function SlotEditor({
         (typed && typed.includes(lettersOnly(eq))) ||
         typedWords.includes(lettersOnly(String(eq).split(/[\s/-]+/)[0]))
     );
+    // …then (a different exercise) the option it was last done with (utils/exerciseMemory.js)
+    const remembered = ex.id !== supIds[half] ? getLastExerciseSetup(ex.id, history, workoutId)?.equipmentFilter : null;
     const changes = {
       exerciseId: ex.id,
       muscleGroupFilter: ex.muscleGroup || 'All Muscles',
       equipmentFilter:
-        namedInSearch || (exEquipment.includes(current.equipment) ? current.equipment : exEquipment[0])
+        namedInSearch ||
+        (remembered && exEquipment.includes(remembered) ? remembered : null) ||
+        (exEquipment.includes(current.equipment) ? current.equipment : exEquipment[0])
     };
     const exCategory = normalizeSlotCategory(ex.category);
     const allowed = isSuperset ? SUPERSET_HALF_CATEGORIES : categories;
@@ -1793,7 +1813,7 @@ export function SlotEditor({
           style={{
             display: 'grid',
             // Equal-width buttons. SIMPLE: + 1 ROW | SUPERSET; otherwise SCHEME | RESET
-            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+            gridTemplateColumns: `repeat(${!simple && onChangeNote ? 3 : 2}, minmax(0, 1fr))`,
             gap: 0
           }}
         >
@@ -1858,8 +1878,30 @@ export function SlotEditor({
             {actionLabel}
           </button>
           )}
+          {/* COACH: NOTE (this session's, else the last one logged); opens the note pop-up */}
+          {!simple && onChangeNote && (
+            <button
+              type="button"
+              className="kinetic-btn"
+              aria-label={noteState.current ? "Note: edit this session's note" : noteState.last ? 'Note: read the last note' : 'Add a note'}
+              onClick={() => setNoteOpen(true)}
+              style={bottomBtnStyle('#1C1C1C', noteState.current || noteState.last ? '#FFFFFF' : '#9A9A9A')}
+            >
+              {noteState.current ? 'NOTE ✓' : noteState.last ? 'LAST NOTE' : '+ NOTE'}
+            </button>
+          )}
         </div>
       </div>
+      {noteOpen && (
+        <ExerciseNoteModal
+          halves={noteHalves}
+          onClose={() => setNoteOpen(false)}
+          onSave={notes => {
+            onChangeNote?.(notes);
+            setNoteOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }

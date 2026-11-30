@@ -57,6 +57,8 @@ export function HomeView({
   goalClassName = '',
   // Which lifts the goal adds up ('BIG 3 + OHP', or 'BIG 3' for the 1000 LB CLUB)
   goalLiftsLabel = 'BIG 3 + OHP',
+  // A lift in that total is estimated from a related lift (~ on the value)
+  goalEstimated = false,
   // The TODAY panel while a session is open: { title, done, total } (sets)
   activeSessionSummary = null,
   // Bodyweight / height not entered yet: a reminder line under the session buttons (opens Configuration)
@@ -123,7 +125,7 @@ export function HomeView({
     {
       id: 'goal',
       label: 'TO GOAL',
-      value: goalToGoLbs === null ? '—' : goalToGoLbs === 0 ? 'DONE' : String(goalToGoLbs),
+      value: goalToGoLbs === null ? '—' : goalToGoLbs === 0 ? 'DONE' : `${goalEstimated ? '~' : ''}${goalToGoLbs}`,
       unit: goalToGoLbs > 0 ? 'LB' : '',
       // The same number as TO GO on Performance's STRENGTH CLASS GOAL row (goal total − latest total)
       sub: goalToGoLbs === null ? 'LOG A BIG 3 LIFT' : `${goalLiftsLabel} · ${(goalClassName || 'GOAL').toUpperCase()}`,

@@ -22,8 +22,9 @@ aren't in the smoke tests yet; they are listed under "Not yet automated" and sti
 ### Navigation
 - **nav.menu** — the menu reaches every page: Session, Programs, Performance, History, Stimulus, Friends, Leaderboards, Privacy, Configuration, Info
 - **nav.back** — the ← BACK button and the phone's back gesture follow the pages visited
-- **app.mode** — ATHLETE / COACH toggle in the footer of every page (kept; new accounts start in ATHLETE; it stays put on screen when switching): ATHLETE simplifies the whole app, COACH shows every setting
+- **app.mode** — ATHLETE / COACH toggle in the menu, under the profile (kept; new accounts start in ATHLETE): ATHLETE simplifies the whole app, COACH shows every setting
 - **nav.feedback** — FEEDBACK sends feedback with session logs
+- **app.portrait** — portrait only: a phone turned sideways is covered by "Turn your phone upright" (the app stays underneath); the installed app's manifest asks for portrait
 
 ### Session (live workout)
 - **session.add-exercise** — + ADD EXERCISE adds a planned exercise (weights, reps, intensity worked out)
@@ -47,11 +48,14 @@ aren't in the smoke tests yet; they are listed under "Not yet automated" and sti
 - **session.mic-no-keyboard** — the mic shortcut listens without opening the keyboard; tapping outside closes the search
 - **session.mic-blocked** — when the browser or phone refuses the mic, the search says so
 - **session.console** — the CONSOLE explains the maths, and goes full screen
+- **session.exercise-memory** — a picked exercise starts as it was last done: its equipment option (e.g. Band-Assisted), the band on each set, its rest
+- **session.exercise-note** — COACH: NOTE beside RESET on each exercise card, logged with the workout; the last note shows the next time the exercise is in a session
 - **session.finish** — FINISH logs the done sets to History
 
 ### History and progress
 - **history.list-and-editor** — History lists sessions and opens one as a full editor
 - **performance.chart-and-accuracy** — Performance: the 1RM chart, lift rows, ACCURACY and REP CURVE
+- **performance.big3-estimates** — Big 3 + OHP lifts not logged lately are estimated from related lifts (your own ratio once you've logged both, else the standards'), marked ~ on Performance, the goal total, Home's TO GOAL and the leaderboards
 - **stimulus.map** — Stimulus: the body map, thresholds and suggested exercises
 
 ### Programs
@@ -75,7 +79,7 @@ aren't in the smoke tests yet; they are listed under "Not yet automated" and sti
 ## Not yet automated (signed in; still covered by the rule)
 
 - Friends: find athletes, requests, friend profiles (PROGRESS / HISTORY / ROUTINES / FRIENDS), INBOX
-- Feed: posts, reactions, comments; CHALLENGES and FEED fold away (SHOW / HIDE, remembered on the device); challenges (all kinds, repeating, personal, chosen friends) and their emails
+- Feed: posts, reactions, comments; tapping a workout or record post opens its History entry (a friend's as the locked preview); an idle auto-finish follows SHARING DEFAULTS (POST, SAVE AS ROUTINE @me / @all); CHALLENGES and FEED fold away (SHOW / HIDE, remembered on the device); challenges (all kinds, repeating, personal, chosen friends) and their emails
 - Leaderboards with friends (BIG 3 / BW, BIG 3 LB, OHP / BW, IMPROVED, CHALLENGES)
 - Live session sync with a friend, and synced History updates
 - Routines sent to friends; playlists

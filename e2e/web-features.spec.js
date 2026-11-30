@@ -42,10 +42,23 @@ test.describe('Home', () => {
 });
 
 test.describe('Navigation', () => {
-  test('[app.mode] ATHLETE / COACH in the footer of every page, kept, and applied app-wide', async ({ page }) => {
+  test('[app.portrait] a phone turned sideways is asked to turn upright (the app stays underneath)', async ({ page }) => {
     await openHome(page);
-    // New accounts start in ATHLETE
+    const cover = page.getByText('Turn your phone upright.');
+    await expect(cover).toBeHidden();
+    await page.setViewportSize({ width: 812, height: 375 });
+    await expect(cover).toBeVisible();
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(cover).toBeHidden();
+  });
+
+  test('[app.mode] ATHLETE / COACH in the menu under the profile, kept, and applied app-wide', async ({ page }) => {
+    await openHome(page);
+    // New accounts start in ATHLETE; the toggle is in the menu, not the footer
+    await expect(page.getByRole('tablist', { name: 'App mode' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Open navigation menu' }).click();
     await expect(page.getByRole('tablist', { name: 'App mode' }).getByRole('tab', { name: 'ATHLETE', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('button', { name: 'Close menu' }).click();
     await setAppMode(page, 'ATHLETE');
     await waitForState(page, s => s.settings?.sessionMode === 'easy');
     // Configuration in ATHLETE mode: no TRAINING tab
@@ -55,16 +68,8 @@ test.describe('Navigation', () => {
     await expect(page.getByRole('tab', { name: 'TRAINING', exact: true })).toBeVisible();
     await waitForState(page, s => s.settings?.sessionMode === 'advanced');
     await page.reload();
+    await page.getByRole('button', { name: 'Open navigation menu' }).click();
     await expect(page.getByRole('tablist', { name: 'App mode' }).getByRole('tab', { name: 'COACH', exact: true })).toHaveAttribute('aria-selected', 'true');
-    // Switching keeps the toggle where it was on screen, even when the page above it changes height (Performance:
-    // ATHLETE drops ACCURACY and REP CURVE)
-    await openFromMenu(page, 'Performance');
-    const toggle = page.getByRole('tablist', { name: 'App mode' });
-    await toggle.scrollIntoViewIfNeeded();
-    const before = (await toggle.boundingBox()).y;
-    await setAppMode(page, 'ATHLETE');
-    await expect(toggle.getByRole('tab', { name: 'ATHLETE', exact: true })).toHaveAttribute('aria-selected', 'true');
-    expect(Math.abs((await toggle.boundingBox()).y - before)).toBeLessThan(2);
   });
 
   test('[nav.menu] the menu opens every page', async ({ page }) => {
@@ -372,6 +377,64 @@ test.describe('Session', () => {
     await expect(page.getByRole('log')).toContainText(/ADD EXERCISE/);
   });
 
+  test('[session.exercise-memory] a picked exercise starts as it was last done: equipment option, bands, rest', async ({ page }) => {
+    await page.addInitScript(() => {
+      if (window.localStorage.getItem('yccih_e2e_mem')) return;
+      window.localStorage.setItem('yccih_e2e_mem', '1');
+      const sets = [0, 1, 2].map(i => ({ id: `m_${i}`, setNumber: i + 1, type: 'Working', weight: 0, reps: 8, bandColor: 'Purple', completed: true }));
+      window.localStorage.setItem(
+        'yccih_app_state_v3',
+        JSON.stringify({
+          schemaVersion: 3,
+          history: [{
+            id: 'h_mem', title: 'Pulls', startedAt: new Date(2026, 9, 1, 18).toISOString(),
+            slots: [{ id: 'ms', category: 'Compound', exerciseId: 'chin_ups', scheme: '5x8', equipmentFilter: 'Band-Assisted', customRestSeconds: 120, note: 'Elbows in, slow down', sets }]
+          }]
+        })
+      );
+    });
+    await newSession(page, 'COACH');
+    await addExercise(page);
+    await searchInCard(page, 'Chin-Up / Pull-Up');
+    await results(page).filter({ hasText: 'Chin-Up' }).first().click();
+    await waitForState(page, s => s.activeSession?.slots?.[0]?.exerciseId === 'chin_ups');
+    const slot = (await sessionSlots(page))[0];
+    expect(slot.equipmentFilter).toBe('Band-Assisted');
+    expect(slot.customRestSeconds).toBe(120);
+    expect(slot.sets.every(st => st.bandColor === 'Purple')).toBe(true);
+  });
+
+  test('[session.exercise-note] COACH: NOTE on each exercise, logged with the workout, the last one shown next time', async ({ page }) => {
+    await page.addInitScript(() => {
+      if (window.localStorage.getItem('yccih_e2e_note')) return;
+      window.localStorage.setItem('yccih_e2e_note', '1');
+      const sets = [0, 1, 2].map(i => ({ id: `n_${i}`, setNumber: i + 1, type: 'Working', weight: 185, reps: 5, completed: true }));
+      window.localStorage.setItem(
+        'yccih_app_state_v3',
+        JSON.stringify({
+          schemaVersion: 3,
+          history: [{ id: 'h_note', title: 'Bench', startedAt: new Date(2026, 9, 1, 18).toISOString(), slots: [{ id: 'ns', category: 'Compound', exerciseId: 'barbell_bench_press', scheme: '5x5', note: 'Pause the first rep', sets }] }]
+        })
+      );
+    });
+    await newSession(page, 'COACH');
+    await addExercise(page);
+    await searchInCard(page, 'Barbell Bench Press');
+    await results(page).filter({ hasText: 'Bench Press' }).first().click();
+    await waitForState(page, s => s.activeSession?.slots?.[0]?.exerciseId === 'barbell_bench_press');
+    // The last note is there to read
+    await page.getByRole('button', { name: 'Note: read the last note' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Exercise note' });
+    await expect(dialog.getByText('Pause the first rep')).toBeVisible();
+    await dialog.getByLabel('THIS SESSION').fill('Felt fast today');
+    await dialog.getByRole('button', { name: 'SAVE NOTE' }).click();
+    await waitForState(page, s => s.activeSession?.slots?.[0]?.note === 'Felt fast today');
+    await expect(page.getByRole('button', { name: /Note: edit this session/ })).toHaveText('NOTE ✓');
+    // ATHLETE mode has no NOTE
+    await setAppMode(page, 'ATHLETE');
+    await expect(page.getByRole('button', { name: /Note:|Add a note/ })).toHaveCount(0);
+  });
+
   test('[session.finish] FINISH logs the done sets to History', async ({ page }) => {
     await newSession(page);
     await addExercise(page);
@@ -402,6 +465,27 @@ test.describe('History and progress', () => {
     await expect(page.getByText('ACCURACY', { exact: true })).toBeVisible();
     await expect(page.getByText('REP CURVE', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /SET GOALS/ })).toBeVisible();
+  });
+
+  test('[performance.big3-estimates] a Big 3 lift not logged lately is estimated from a related lift, marked ~', async ({ page }) => {
+    await page.addInitScript(() => {
+      if (window.localStorage.getItem('yccih_e2e_est')) return;
+      window.localStorage.setItem('yccih_e2e_est', '1');
+      const single = { id: 'fs1', setNumber: 1, type: 'Working', weight: 200, reps: 1, completed: true, lockIntensity: true, intensity: { mode: 'rir', value: 0 } };
+      window.localStorage.setItem(
+        'yccih_app_state_v3',
+        JSON.stringify({
+          schemaVersion: 3,
+          history: [{ id: 'h_fs', title: 'Front squats', startedAt: new Date(Date.now() - 2 * 86400000).toISOString(), slots: [{ id: 'fs', category: 'Compound', exerciseId: 'front_squat', scheme: '5x5', sets: [single] }] }]
+        })
+      );
+    });
+    await openHome(page);
+    await openFromMenu(page, 'Performance');
+    // The squat row: LATEST is an estimate from the front squat, with its key
+    await expect(page.getByText('~ FROM FRONT SQUAT')).toBeVisible();
+    await expect(page.getByRole('button', { name: /LATEST about \d+ lb, estimated from Barbell Front Squat/ })).toBeVisible();
+    await expect(page.getByText(/Estimated from a related lift/)).toBeVisible();
   });
 
   test('[stimulus.map] Stimulus shows the body map, thresholds and suggestions', async ({ page }) => {

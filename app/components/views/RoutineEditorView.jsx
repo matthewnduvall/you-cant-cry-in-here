@@ -95,6 +95,7 @@ export function RoutineEditorView({
   handleUpdateSetType,
   handleRecalculateSlotWeights,
   handleSkipDeload,
+  handleUpdateSlotNotes,
   handleResetSlot,
   handleToggleSetLock,
   handleToggleSetDone,
@@ -427,6 +428,7 @@ export function RoutineEditorView({
                 handleInsertSetAtPosition,
                 handleRecalculateSlotWeights,
                 handleSkipDeload,
+                handleUpdateSlotNotes,
                 handleResetSlot,
                 handleToggleSetLock,
                 handleToggleSetDone,
@@ -565,6 +567,12 @@ export function RoutineEditorView({
                     actionLabel="RESET"
                     onAction={() => slotHandler('handleResetSlot')(slot.id)}
                     onSkipDeload={slotHandler('handleSkipDeload') ? () => slotHandler('handleSkipDeload')(slot.id) : undefined}
+                    // COACH: NOTE beside RESET (not a friend's tab or a locked preview)
+                    onChangeNote={
+                      !easyMode && !onPartnerTab && !currentEditorWorkout.previewOf && handleUpdateSlotNotes
+                        ? notes => handleUpdateSlotNotes(slot.id, notes)
+                        : null
+                    }
                     onFillSetValue={({ exIdx, set, field, value }) =>
                       slotHandler('handleUpdateSetField')?.(slot.id, exIdx, set.id, field, value)
                     }

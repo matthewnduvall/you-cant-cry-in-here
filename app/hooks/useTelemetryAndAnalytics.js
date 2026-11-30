@@ -1,5 +1,6 @@
 'use client';
 
+import { withEstimatedBig3 } from '../utils/big3Estimates';
 import { useState, useEffect, useMemo } from 'react';
 import {
   EXERCISE_LIBRARY,
@@ -148,7 +149,8 @@ export function buildProgressionSeriesByLift(history) {
     );
     map[liftId] = points;
   });
-  return map;
+  // The Big 3 + OHP also get estimated points from related lifts where they weren't logged recently (marked ~)
+  return withEstimatedBig3(map);
 }
 
 export function useTelemetryAndAnalytics({

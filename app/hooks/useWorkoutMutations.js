@@ -99,6 +99,7 @@ import {
 import { applyProgramToSlot, isProgrammedSlot, fitsProgramEquipment, solveBodyweightSet } from '../utils/programEngine';
 import { SET_TYPE_RIR, solveSet, deriveIntensity, weightForIntensity, repsForIntensity, intensityToRir, formatIntensity, repsToFailure, repCurveFor, DEFAULT_INTENSITY_MODE, plannedRirForSet, EFFORT_PLANNED_SCHEMES } from '../utils/intensity';
 import { getStarting1RM, describe1RM, getLiftFamilyParent } from '../utils/starting1RM';
+import { getLastExerciseSetup, rememberedBandColor } from '../utils/exerciseMemory';
 import { withTrace, traceLine, traceTitle, isTracing, fmt, logOperation } from '../utils/calcTrace';
 import { buildHistoryUpdate, findAddedSlots, getWorkoutSyncInfo, withSyncInfo } from '../utils/syncedHistory';
 import { markWorkoutIdDeleted, clearDeletedWorkoutIds } from '../utils/cloudSyncLedger';
@@ -151,6 +152,11 @@ const resetKeyOf = (slot, workout) =>
 export const withoutResetSnapshot = slot => {
   if (!slot || !slot.resetSnapshot) return slot;
   const { resetSnapshot: _rs, ...rest } = slot;
+  return rest;
+};
+const withoutSessionNotes = slot => {
+  if (!slot || (slot.note === undefined && slot.supersetNotes === undefined)) return slot;
+  const { note: _n, supersetNotes: _sn, ...rest } = slot;
   return rest;
 };
 const withResetSnapshots = (prevWorkout, nextWorkout) => {
@@ -260,11 +266,49 @@ export function useWorkoutMutations({
     return fillIntensities(
       planEffort(
         // Bodyweight-type exercises store what is added (0 / the plate), not the total load
-        toAddedWeights(createWorkoutSlotRaw({ ...args, base1RMOverrides: { ...starts, ...(args.base1RMOverrides || {}) } }))
+        toAddedWeights(
+          withRememberedSetup(
+            createWorkoutSlotRaw({ ...args, base1RMOverrides: { ...starts, ...(args.base1RMOverrides || {}) } }),
+            args
+          )
+        )
       ),
       getCurrentEditorWorkout()
     );
   };
+
+  // A newly picked exercise starts as it was last done (utils/exerciseMemory.js): its equipment option (e.g.
+  // Band-Assisted), the band on each set and its rest — unless the caller set them (a loaded routine, an equipment
+  // change). Applied before planning, so the weights / reps are worked out for that setup.
+  function withRememberedSetup(slot, args = {}) {
+    if (!slot || args.remember === false) return slot;
+    const superset = isSupersetCategory(slot.category) && Array.isArray(slot.supersetSetsByExercise);
+    const ids = superset ? slot.supersetExerciseIds || [slot.exerciseId, slot.secondaryExerciseId] : [slot.exerciseId];
+    let next = !superset && args.equipmentFilter !== undefined ? { ...slot, equipmentFilter: args.equipmentFilter } : slot;
+    ids.forEach((id, half) => {
+      const setup = getLastExerciseSetup(id, history);
+      if (!setup) return;
+      const given = superset ? args.supersetEquipmentFilters?.[half] !== undefined : args.equipmentFilter !== undefined;
+      if (setup.equipmentFilter && !given) {
+        next = superset
+          ? {
+              ...next,
+              supersetEquipmentFilters: [0, 1].map(h => (h === half ? setup.equipmentFilter : next.supersetEquipmentFilters?.[h] ?? null))
+            }
+          : { ...next, equipmentFilter: setup.equipmentFilter };
+      }
+      if (setup.bandColors.length > 0 && isBandEquipment(getSlotEquipmentChoice(next, half))) {
+        const paint = list => (list || []).map((st, i) => ({ ...st, bandColor: rememberedBandColor(setup, i) || st.bandColor }));
+        next = superset
+          ? { ...next, supersetSetsByExercise: next.supersetSetsByExercise.map((list, h) => (h === half ? paint(list) : list)) }
+          : { ...next, sets: paint(next.sets) };
+      }
+      if (!superset && setup.restSeconds && args.customRestSeconds === undefined && !isClusterCategory(slot.category)) {
+        next = { ...next, customRestSeconds: setup.restSeconds };
+      }
+    });
+    return next;
+  }
 
   // Programs that use intensity: every set shows one, and it is always TRUE TO YOU. An unlocked intensity is worked
   // out from the set's real load (setLoadLbs: bodyweight counted, + the added weight, − a band) and reps against your
@@ -1100,7 +1144,8 @@ export function useWorkoutMutations({
   // part of a program uses History as of that session, so its effort reads as it was then)
   const routineSlotsForStorage = (slots, effortHistory = null) =>
     (slots || []).map(rawSlot =>
-      mapSlotLists(withoutResetSnapshot(rawSlot), (list, exId, scheme) => {
+      // A session's notes stay with its History entry, not the routine
+      mapSlotLists(withoutSessionNotes(withoutResetSnapshot(rawSlot)), (list, exId, scheme) => {
         const oneRM =
           exId && !isBodyweightExercise(exId)
             ? getHistoricalCalculated1RM(exId, effortHistory || history, effortHistory ? {} : oneRepMaxes)
@@ -1609,8 +1654,9 @@ export function useWorkoutMutations({
     setCurrentView('home');
   };
 
-  // Idle auto-finish (useIdleAutoFinish): saves the live session to History as it is (private, not a routine)
-  // and clears it. Only a session with at least one completed set is saved; returns whether it was.
+  // Idle auto-finish (useIdleAutoFinish): saves the live session to History as it is, with your SHARING DEFAULTS
+  // (routine @me / @all here; POST in page.js), and clears it. Only a session with at least one completed set is
+  // saved; returns the logged workout, or false.
   const handleAutoFinishActiveSession = () => {
     const session = activeSession;
     const slots = session?.slots || [];
@@ -1635,11 +1681,44 @@ export function useWorkoutMutations({
       const exists = prev.some(w => w.id === entry.id);
       return exists ? prev.map(w => (w.id === entry.id ? entry : w)) : [entry, ...prev];
     });
-    appendSessionLog?.('AUTO_FINISH_SESSION', `Saved "${entry.title}" after 15 minutes idle`);
+    // Your SHARING DEFAULTS apply as they would on FINISH (Privacy → SHARING DEFAULTS): SAVE AS ROUTINE @me / @all.
+    // (POST to the feed is done by page.js with the returned entry; the session is always logged.)
+    const title = stripDateFromTitle(entry.title) || getDefaultSessionName();
+    const routineSlots = (shareDefaults?.routineToMe !== false || shareDefaults?.routineToAll) ? routineSlotsForStorage(normalizedSlots) : null;
+    if (routineSlots && shareDefaults?.routineToMe !== false) {
+      const loadedFrom =
+        session.loadedRoutineTitle && title === session.loadedRoutineTitle
+          ? (savedRoutines || []).find(r => r.label === session.loadedRoutineTitle)
+          : null;
+      const item = {
+        key: loadedFrom?.key || `routine_${session.id || Date.now()}`,
+        label: title,
+        author: user?.username || 'test_lifter',
+        gymType: entry.gymType,
+        savedAt: new Date().toISOString(),
+        slots: routineSlots
+      };
+      setSavedRoutines(prev => (prev.some(r => r.key === item.key) ? prev.map(r => (r.key === item.key ? item : r)) : [item, ...prev]));
+    }
+    if (routineSlots && shareDefaults?.routineToAll) {
+      const item = {
+        key: `shared_${session.id || Date.now()}`,
+        label: title,
+        author: user?.username || 'test_lifter',
+        gymType: entry.gymType,
+        savedAt: new Date().toISOString(),
+        slots: routineSlots
+      };
+      setSharedRoutines(prev => (prev.some(r => r.key === item.key) ? prev.map(r => (r.key === item.key ? item : r)) : [item, ...prev]));
+    }
+    appendSessionLog?.(
+      'AUTO_FINISH_SESSION',
+      `Saved "${entry.title}" after 15 minutes idle (routine @me=${shareDefaults?.routineToMe !== false}, @all=${Boolean(shareDefaults?.routineToAll)})`
+    );
     setSaveConfirmTarget(null);
     setActiveSession(null);
     if (currentView === 'session') setCurrentView('home');
-    return true;
+    return entry;
   };
 
   const handleShareCurrentEditor = () => {
@@ -2364,7 +2443,10 @@ export function useWorkoutMutations({
           incrementLbs: currentIncrementLbs,
           setPreferences,
           restSeconds: slot.restSeconds || 90,
-          userBodyweightLbs
+          userBodyweightLbs,
+          // Only a different exercise starts from its last setup; an equipment picked in this change wins
+          remember: swappedExercise,
+          ...(changes.equipmentFilter !== undefined ? { equipmentFilter: changes.equipmentFilter } : {})
         });
 
         const rebuiltResult = {
@@ -2372,7 +2454,11 @@ export function useWorkoutMutations({
           id: slot.id,
           familyMuscleGroup: targetMuscleGroup,
           muscleGroupFilter: nextMuscleFilter,
-          equipmentFilter: changes.equipmentFilter ?? slot.equipmentFilter,
+          // A different exercise starts as it was last done (withRememberedSetup); otherwise the slot's choice stays
+          equipmentFilter: changes.equipmentFilter ?? (swappedExercise && rebuiltSlot.equipmentFilter ? rebuiltSlot.equipmentFilter : slot.equipmentFilter),
+          ...(swappedExercise && rebuiltSlot.customRestSeconds && !toCluster && !fromCluster
+            ? { customRestSeconds: rebuiltSlot.customRestSeconds }
+            : {}),
           ...(toCluster
             ? { customRestSeconds: CLUSTER_REST_SECONDS }
             : fromCluster
@@ -3063,6 +3149,24 @@ export function useWorkoutMutations({
 
   // SKIP on an exercise's DELOAD note: plan it at full strength today (slot.deloadSkipped, kept when logged, so the
   // 30 days start again as they would after a deload)
+  // COACH: an exercise's note (the card's NOTE). Stored on the exercise — slot.note, or slot.supersetNotes[half] —
+  // so it is logged with the workout and shown the next time the exercise is in a session (utils/exerciseMemory.js).
+  const handleUpdateSlotNotes = (slotId, notes = []) => {
+    updateCurrentWorkoutState(prev => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        slots: prev.slots.map(slot => {
+          if (slot.id !== slotId) return slot;
+          const clean = notes.map(n => String(n || '').trim().slice(0, 1000));
+          return isSupersetCategory(slot.category)
+            ? { ...slot, supersetNotes: [clean[0] || '', clean[1] || ''] }
+            : { ...slot, note: clean[0] || '' };
+        })
+      };
+    });
+  };
+
   const handleSkipDeload = slotId => {
     updateCurrentWorkoutState(prev => {
       if (!prev) return prev;
@@ -3292,6 +3396,7 @@ export function useWorkoutMutations({
     handleInsertSetAtPosition,
     handleRecalculateSlotWeights,
     handleSkipDeload,
+    handleUpdateSlotNotes,
     handleResetSlot,
     handleChangeProgramWeek,
     refreshAutoProgramWeek,
