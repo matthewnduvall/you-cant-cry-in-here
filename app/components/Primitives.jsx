@@ -695,15 +695,16 @@ export const SessionRestTimerBar = React.memo(function SessionRestTimerBar({
           type="button"
           onClick={onStopTimer}
           title="Tap to stop rest timer"
-          className="kinetic-btn"
+          aria-label={remaining <= 0 ? 'Rest is over. Tap to stop the timer' : `Resting, ${formatTimerSeconds(remaining)} left. Tap to stop the timer`}
+          // Counting down: the bar's one red (FINISH turns grey meanwhile); at 0:00 it flashes red until stopped
+          className={`kinetic-btn${remaining <= 0 ? ' cr-timer-done' : ''}`}
           style={{
             width: '100%',
             height: '40px',
             minHeight: '40px',
             maxHeight: '40px',
             boxSizing: 'border-box',
-            // Counting down: the time in white (the bar's red is FINISH; the NEXT dot marks the waiting set)
-            backgroundColor: '#1C1C1C',
+            backgroundColor: 'var(--cr-red)',
             color: '#FFFFFF',
             borderTop: 'none',
             borderLeft: 'none',
@@ -722,7 +723,7 @@ export const SessionRestTimerBar = React.memo(function SessionRestTimerBar({
             overflow: 'hidden'
           }}
         >
-          <SFSymbol name="clock" size={14} color="#FFFFFF" />
+          <SFSymbol name="clock" size={14} color="currentColor" />
           <span style={{ fontSize: '17px', fontWeight: 400 }}>{formatTimerSeconds(remaining)}</span>
         </button>
       ) : (
@@ -802,7 +803,8 @@ export const SessionRestTimerBar = React.memo(function SessionRestTimerBar({
             aria-hidden="true"
             style={{
               position: 'absolute', left: '10px', top: '50%', width: '6px', height: '6px', marginTop: '-3px',
-              borderRadius: '50%', backgroundColor: 'var(--cr-red)'
+              // (grey while the rest timer is the bar's red)
+              borderRadius: '50%', backgroundColor: timerTrigger.isRunning ? '#9A9A9A' : 'var(--cr-red)'
             }}
           />
         ) : null}
